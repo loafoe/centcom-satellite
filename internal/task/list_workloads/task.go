@@ -25,37 +25,37 @@ const TaskName = "list_workloads"
 
 // Payload for list_workloads task.
 type Payload struct {
-	Namespace       string `json:"namespace"`               // required
-	Kind            string `json:"kind,omitempty"`          // deployment/statefulset/daemonset/cronjob/job/all (default: all; job is never included in "all")
-	IncludeMetadata bool   `json:"include_metadata"`        // include labels and annotations
-	IncludeHPAs     bool   `json:"include_hpas,omitempty"`  // include HorizontalPodAutoscaler info
+	Namespace       string `json:"namespace"`                // required
+	Kind            string `json:"kind,omitempty"`           // deployment/statefulset/daemonset/cronjob/job/all (default: all; job is never included in "all")
+	IncludeMetadata bool   `json:"include_metadata"`         // include labels and annotations
+	IncludeHPAs     bool   `json:"include_hpas,omitempty"`   // include HorizontalPodAutoscaler info
 	IncludeProbes   bool   `json:"include_probes,omitempty"` // include container probe configuration
 }
 
 // WorkloadList contains the workload listing.
 type WorkloadList struct {
-	Total          int            `json:"total"`
-	Workloads      []WorkloadInfo `json:"workloads"`
-	UnmatchedPDBs  []PDBInfo      `json:"unmatched_pdbs,omitempty"`
+	Total         int            `json:"total"`
+	Workloads     []WorkloadInfo `json:"workloads"`
+	UnmatchedPDBs []PDBInfo      `json:"unmatched_pdbs,omitempty"`
 }
 
 // WorkloadInfo contains workload details.
 type WorkloadInfo struct {
-	Name                       string                       `json:"name"`
-	Namespace                  string                       `json:"namespace"`
-	Kind                       string                       `json:"kind"`
-	Replicas                   ReplicaStatus                `json:"replicas"`
-	Images                     []string                     `json:"images"`
-	Containers                 []ContainerInfo              `json:"containers,omitempty"`
-	Selector                   map[string]string            `json:"selector,omitempty"`
-	Labels                     map[string]string            `json:"labels,omitempty"`
-	Annotations                map[string]string            `json:"annotations,omitempty"`
-	NodeSelector               map[string]string            `json:"node_selector,omitempty"`
-	Affinity                   *AffinityInfo                `json:"affinity,omitempty"`
-	TopologySpreadConstraints  []TopologySpreadConstraint   `json:"topology_spread_constraints,omitempty"`
-	Tolerations                []TolerationInfo             `json:"tolerations,omitempty"`
-	PDBs                       []PDBInfo                    `json:"pdbs,omitempty"`
-	HPA                        *HPAInfo                     `json:"hpa,omitempty"`
+	Name                      string                     `json:"name"`
+	Namespace                 string                     `json:"namespace"`
+	Kind                      string                     `json:"kind"`
+	Replicas                  ReplicaStatus              `json:"replicas"`
+	Images                    []string                   `json:"images"`
+	Containers                []ContainerInfo            `json:"containers,omitempty"`
+	Selector                  map[string]string          `json:"selector,omitempty"`
+	Labels                    map[string]string          `json:"labels,omitempty"`
+	Annotations               map[string]string          `json:"annotations,omitempty"`
+	NodeSelector              map[string]string          `json:"node_selector,omitempty"`
+	Affinity                  *AffinityInfo              `json:"affinity,omitempty"`
+	TopologySpreadConstraints []TopologySpreadConstraint `json:"topology_spread_constraints,omitempty"`
+	Tolerations               []TolerationInfo           `json:"tolerations,omitempty"`
+	PDBs                      []PDBInfo                  `json:"pdbs,omitempty"`
+	HPA                       *HPAInfo                   `json:"hpa,omitempty"`
 	// ConfigMapRefs/SecretRefs/PVCRefs are the names this workload's pod
 	// template references, sorted and deduplicated — via volumes
 	// (configMap/secret/persistentVolumeClaim sources) and, for ConfigMaps/
@@ -67,6 +67,9 @@ type WorkloadInfo struct {
 	PVCRefs       []string `json:"pvc_refs,omitempty"`
 	CreationTime  string   `json:"creation_time"`
 	Age           string   `json:"age"`
+	// TemplateHashes fingerprints the parts of the pod template, so a caller
+	// can tell what changed without seeing any value. See templateHashes.
+	TemplateHashes map[string]string `json:"template_hashes,omitempty"`
 
 	// CronJob-specific fields, empty for other kinds.
 	Schedule           string `json:"schedule,omitempty"`
@@ -151,13 +154,13 @@ type NodeAffinityInfo struct {
 
 // PodAffinityInfo contains pod affinity details.
 type PodAffinityInfo struct {
-	RequiredDuringScheduling  []PodAffinityTerm         `json:"required,omitempty"`
+	RequiredDuringScheduling  []PodAffinityTerm          `json:"required,omitempty"`
 	PreferredDuringScheduling []PreferredPodAffinityTerm `json:"preferred,omitempty"`
 }
 
 // PodAntiAffinityInfo contains pod anti-affinity details.
 type PodAntiAffinityInfo struct {
-	RequiredDuringScheduling  []PodAffinityTerm         `json:"required,omitempty"`
+	RequiredDuringScheduling  []PodAffinityTerm          `json:"required,omitempty"`
 	PreferredDuringScheduling []PreferredPodAffinityTerm `json:"preferred,omitempty"`
 }
 
@@ -203,12 +206,12 @@ type TopologySpreadConstraint struct {
 
 // HPAInfo contains HorizontalPodAutoscaler details.
 type HPAInfo struct {
-	Name            string       `json:"name"`
-	MinReplicas     int32        `json:"min_replicas"`
-	MaxReplicas     int32        `json:"max_replicas"`
-	CurrentReplicas int32        `json:"current_replicas"`
-	DesiredReplicas int32        `json:"desired_replicas"`
-	Metrics         []HPAMetric  `json:"metrics,omitempty"`
+	Name            string      `json:"name"`
+	MinReplicas     int32       `json:"min_replicas"`
+	MaxReplicas     int32       `json:"max_replicas"`
+	CurrentReplicas int32       `json:"current_replicas"`
+	DesiredReplicas int32       `json:"desired_replicas"`
+	Metrics         []HPAMetric `json:"metrics,omitempty"`
 }
 
 // HPAMetric contains HPA metric details.
@@ -410,6 +413,8 @@ func (t *Task) buildDeploymentInfo(deployment *appsv1.Deployment, includeMetadat
 		Age:                       formatAge(deployment.CreationTimestamp.Time),
 	}
 
+	info.TemplateHashes = templateHashes(deployment.Spec.Template)
+
 	if includeMetadata {
 		info.Labels = copyLabels(deployment.Labels)
 		info.Annotations = filterAnnotations(deployment.Annotations)
@@ -451,6 +456,8 @@ func (t *Task) buildStatefulSetInfo(statefulset *appsv1.StatefulSet, includeMeta
 		Age:                       formatAge(statefulset.CreationTimestamp.Time),
 	}
 
+	info.TemplateHashes = templateHashes(statefulset.Spec.Template)
+
 	if includeMetadata {
 		info.Labels = copyLabels(statefulset.Labels)
 		info.Annotations = filterAnnotations(statefulset.Annotations)
@@ -487,6 +494,8 @@ func (t *Task) buildDaemonSetInfo(daemonset *appsv1.DaemonSet, includeMetadata, 
 		CreationTime:              daemonset.CreationTimestamp.Format(time.RFC3339),
 		Age:                       formatAge(daemonset.CreationTimestamp.Time),
 	}
+
+	info.TemplateHashes = templateHashes(daemonset.Spec.Template)
 
 	if includeMetadata {
 		info.Labels = copyLabels(daemonset.Labels)
@@ -530,6 +539,8 @@ func (t *Task) buildCronJobInfo(cronjob *batchv1.CronJob, includeMetadata, inclu
 	if cronjob.Status.LastSuccessfulTime != nil {
 		info.LastSuccessfulTime = cronjob.Status.LastSuccessfulTime.Format(time.RFC3339)
 	}
+
+	info.TemplateHashes = templateHashes(cronjob.Spec.JobTemplate.Spec.Template)
 
 	if includeMetadata {
 		info.Labels = copyLabels(cronjob.Labels)
